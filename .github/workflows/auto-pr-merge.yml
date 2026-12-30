@@ -41,12 +41,21 @@ jobs:
           GH_REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.sha }}
         run: |
-          pr_number=$(gh pr list --head ship --base main --state open --json number --jq '.[0].number // empty')
+          # `gh pr list --head` matches on branch name only, so it also returns
+          # PRs from a fork's own `ship` branch. Only ever pick this repo's:
+          # auto-merge must never be armed on an outsider's PR.
+          find_ship_pr() {
+            gh pr list --head ship --base main --state open --limit 1000 \
+              --json number,isCrossRepository \
+              --jq 'map(select(.isCrossRepository == false)) | .[0].number // empty'
+          }
+
+          pr_number=$(find_ship_pr)
           if [ -z "$pr_number" ]; then
             title=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA" --jq '.commit.message' | head -1)
             gh pr create --base main --head ship --title "${title:-ship}" \
               --body "Auto-opened from \`ship\` — will merge once CI passes."
-            pr_number=$(gh pr list --head ship --base main --state open --json number --jq '.[0].number')
+            pr_number=$(find_ship_pr)
           fi
           echo "PR #$pr_number"
 
